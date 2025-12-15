@@ -1,35 +1,84 @@
 from django.db import models
-from django.db.models import Count
+from django.db.models import Count, Prefetch
 from django.urls import reverse
 from django.contrib.auth.models import User
 
 
+class TagQuerySet(models.QuerySet):
+    def popular(self):
+        popular_tags = self.annotate(
+            posts_count=Count('posts')
+        ).order_by('-posts_count')
+        return popular_tags
+
+
+class Tag(models.Model):
+    title = models.CharField('Тег', max_length=20, unique=True)
+    objects =TagQuerySet.as_manager()
+
+    def __str__(self):
+        return self.title
+
+    def clean(self):
+        self.title = self.title.lower()
+
+    def get_absolute_url(self):
+        return reverse('tag_filter', args={'tag_title': self.slug})
+
+    class Meta:
+        ordering = ['title']
+        verbose_name = 'тег'
+        verbose_name_plural = 'теги'
+
 
 class PostQuerySet(models.QuerySet):
+    def with_comments_count(self):
+        return self.annotate(comments_count=Count('comments'))
+
+
+    def popular_with_details(self, limit=5):
+        popular_posts = self.popular().select_related('author')[:limit]
+        post_ids = [post.id for post in popular_posts]
+        return self.model.objects.filter(
+            id__in=post_ids
+        ).with_comments_count().with_tag_stats()
+
     def year(self, year):
-        posts_at_year = self.filter(published_at__year=year).order_by('published_at')
+        posts_at_year = self.filter(
+            published_at__year=year
+        ).order_by('published_at')
         return posts_at_year
 
 
     def popular(self):
-        popular_posts = self.annotate(likes_count=Count('likes', distinct=True)).order_by('-likes_count')
+        popular_posts = self.annotate(
+            likes_count=Count('likes', distinct=True)
+        ).order_by('-likes_count')
         return popular_posts
 
 
     def fetch_with_comments_count(self):
         posts = list(self)
         posts_ids = [post.id for post in posts]
-        posts_with_comments = self.model.objects.filter(id__in=posts_ids).annotate(comments_count=Count('comments'))
-        ids_and_comments = posts_with_comments.values_list('id', 'comments_count')
+        posts_with_comments = self.model.objects.filter(
+            id__in=posts_ids
+        ).annotate(comments_count=Count('comments'))
+        ids_and_comments = posts_with_comments.values_list(
+            'id', 'comments_count'
+        )
         count_for_id = dict(ids_and_comments)
         for post in posts:
             post.comments_count = count_for_id[post.id]
         return posts
 
-class TagQuerySet(models.QuerySet):
-    def popular(self):
-        popular_tags = self.annotate(posts_count=Count('posts')).order_by('-posts_count')
-        return popular_tags
+
+    def with_tag_stats(self):
+        return self.prefetch_related(
+            Prefetch(
+                'tags',
+                queryset=Tag.objects.annotate(posts_count=Count('posts'))
+            )
+        )
 
 
 class Post(models.Model):
@@ -66,25 +115,6 @@ class Post(models.Model):
         ordering = ['-published_at']
         verbose_name = 'пост'
         verbose_name_plural = 'посты'
-
-
-class Tag(models.Model):
-    title = models.CharField('Тег', max_length=20, unique=True)
-    objects =TagQuerySet.as_manager()
-
-    def __str__(self):
-        return self.title
-
-    def clean(self):
-        self.title = self.title.lower()
-
-    def get_absolute_url(self):
-        return reverse('tag_filter', args={'tag_title': self.slug})
-
-    class Meta:
-        ordering = ['title']
-        verbose_name = 'тег'
-        verbose_name_plural = 'теги'
 
 
 class Comment(models.Model):
