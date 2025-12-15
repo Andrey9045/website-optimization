@@ -1,6 +1,6 @@
-from django.shortcuts import render
+from django.shortcuts import render, get_object_or_404
 from blog.models import Comment, Post, Tag
-from django.db.models import Count, Prefetch 
+from django.db.models import Count, Prefetch
 
 
 def get_related_posts_count(tag):
@@ -11,8 +11,7 @@ def get_likes_count(post):
     return post.likes.count()
 
 
-def serialize_post(post):
-    
+def serialize_post(post):   
     return {
         'title': post.title,
         'teaser_text': post.text[:200],
@@ -35,11 +34,13 @@ def serialize_tag(tag):
 
 
 def index(request):
-    popular_posts = Post.objects.popular().prefetch_related('author', Prefetch('tags', queryset=Tag.objects.annotate(posts_count=Count('posts'))))[:5]
+    popular_posts = Post.objects.popular().select_related(
+        'author'
+    ).with_tag_stats()[:5]
     most_popular_posts = popular_posts.fetch_with_comments_count()
     fresh_posts = Post.objects.annotate(
         comments_count=Count('comments') 
-    ).order_by('published_at').prefetch_related('author', Prefetch('tags', queryset=Tag.objects.annotate(posts_count=Count('posts'))))
+    ).order_by('published_at').select_related('author').with_tag_stats()
     most_fresh_posts = list(fresh_posts)[-5:]
     most_popular_tags = Tag.objects.popular()[:5]
     context = {
@@ -53,8 +54,20 @@ def index(request):
 
 
 def post_detail(request, slug):
-    post = Post.objects.select_related('author').prefetch_related('likes', Prefetch('tags', queryset=Tag.objects.annotate(posts_count=Count('posts')))).get(slug=slug)
-    comments = Comment.objects.filter(post=post).select_related('author')
+    post = get_object_or_404(
+        Post.objects.select_related('author').annotate(
+            likes_count=Count('likes', distinct=True),
+            comment_count=Count('comments')
+        ).prefetch_related(
+            Prefetch(
+                'tags',
+                queryset=Tag.objects.annotate(posts_count=Count('posts'))
+            )
+        ),
+        slug=slug
+    )
+
+    comments = post.comments.select_related('author')
     serialized_comments = []
     for comment in comments:
         serialized_comments.append({
@@ -63,23 +76,22 @@ def post_detail(request, slug):
             'author': comment.author.username,
         })
 
-    likes = post.likes.all()
-
-    related_tags = post.tags.all()
 
     serialized_post = {
         'title': post.title,
         'text': post.text,
         'author': post.author.username,
         'comments': serialized_comments,
-        'likes_amount': post.likes.count(),
+        'likes_amount': post.likes_count,
         'image_url': post.image.url if post.image else None,
         'published_at': post.published_at,
         'slug': post.slug,
-        'tags': [serialize_tag(tag) for tag in related_tags],
+        'tags': [serialize_tag(tag) for tag in post.tags.all()],
     }
-    most_popular_tags =Tag.objects.annotate(posts_count=Count('posts')).order_by('-posts_count')[:5]
-    most_popular_posts = []  # TODO. Как это посчитать?
+    most_popular_tags =Tag.objects.annotate(
+        posts_count=Count('posts')
+    ).order_by('-posts_count')[:5]
+    most_popular_posts =Post.objects.popular_with_details(limit=5)
     context = {
         'post': serialized_post,
         'popular_tags': [serialize_tag(tag) for tag in most_popular_tags],
@@ -91,10 +103,17 @@ def post_detail(request, slug):
 
 
 def tag_filter(request, tag_title):
-    tag_with_count = Tag.objects.annotate(posts_count=Count('posts')).get(title=tag_title)
-    most_popular_tags = Tag.objects.annotate(posts_count=Count('posts')).order_by('-posts_count')[:5]
-    most_popular_posts = []  # TODO. Как это посчитать?
-    related_posts = tag_with_count.posts.annotate(comments_count=Count('comments')).prefetch_related('author', Prefetch('tags', queryset=Tag.objects.annotate(posts_count=Count('posts'))))[:20]
+    tag_with_count = get_object_or_404(
+        Tag.objects.annotate(posts_count=Count('posts')),
+        title=tag_title
+    )
+    most_popular_tags = Tag.objects.annotate(
+        posts_count=Count('posts')
+    ).order_by('-posts_count')[:5]
+    most_popular_posts = Post.objects.popular_with_details(limit=5)
+    related_posts = tag_with_count.posts.annotate(
+        comments_count=Count('comments')
+    ).select_related('author').with_tag_stats()[:20]
     context = {
         'tag': tag_with_count.title,
         'popular_tags': [serialize_tag(tag) for tag in most_popular_tags],
