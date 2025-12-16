@@ -11,11 +11,11 @@ def get_likes_count(post):
     return post.likes.count()
 
 
-def serialize_post(post):   
+def serialize_post(post):
     return {
         'title': post.title,
         'teaser_text': post.text[:200],
-        'author': post.author.username,  
+        'author': post.author.username,
         'comments_amount': post.comments_count,
         'image_url': post.image.url if post.image else None,
         'published_at': post.published_at,
@@ -23,7 +23,6 @@ def serialize_post(post):
         'tags': [serialize_tag(tag) for tag in post.tags.all()],
         'first_tag_title': post.tags.all()[0].title,
     }
-
 
 
 def serialize_tag(tag):
@@ -39,7 +38,7 @@ def index(request):
     ).with_tag_stats()[:5]
     most_popular_posts = popular_posts.fetch_with_comments_count()
     fresh_posts = Post.objects.annotate(
-        comments_count=Count('comments') 
+        comments_count=Count('comments')
     ).order_by('published_at').select_related('author').with_tag_stats()
     most_fresh_posts = list(fresh_posts)[-5:]
     most_popular_tags = Tag.objects.popular()[:5]
@@ -76,7 +75,6 @@ def post_detail(request, slug):
             'author': comment.author.username,
         })
 
-
     serialized_post = {
         'title': post.title,
         'text': post.text,
@@ -88,10 +86,10 @@ def post_detail(request, slug):
         'slug': post.slug,
         'tags': [serialize_tag(tag) for tag in post.tags.all()],
     }
-    most_popular_tags =Tag.objects.annotate(
+    most_popular_tags = Tag.objects.annotate(
         posts_count=Count('posts')
     ).order_by('-posts_count')[:5]
-    most_popular_posts =Post.objects.popular_with_details(limit=5)
+    most_popular_posts = Post.objects.popular_with_details(limit=5)
     context = {
         'post': serialized_post,
         'popular_tags': [serialize_tag(tag) for tag in most_popular_tags],
