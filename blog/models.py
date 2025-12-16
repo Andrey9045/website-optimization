@@ -14,7 +14,7 @@ class TagQuerySet(models.QuerySet):
 
 class Tag(models.Model):
     title = models.CharField('Тег', max_length=20, unique=True)
-    objects =TagQuerySet.as_manager()
+    objects = TagQuerySet.as_manager()
 
     def __str__(self):
         return self.title
@@ -35,7 +35,6 @@ class PostQuerySet(models.QuerySet):
     def with_comments_count(self):
         return self.annotate(comments_count=Count('comments'))
 
-
     def popular_with_details(self, limit=5):
         popular_posts = self.popular()[:limit]
         post_ids = [post.id for post in popular_posts]
@@ -49,13 +48,11 @@ class PostQuerySet(models.QuerySet):
         ).order_by('published_at')
         return posts_at_year
 
-
     def popular(self):
         popular_posts = self.annotate(
             likes_count=Count('likes', distinct=True)
         ).order_by('-likes_count')
         return popular_posts
-
 
     def fetch_with_comments_count(self):
         posts = list(self)
@@ -70,7 +67,6 @@ class PostQuerySet(models.QuerySet):
         for post in posts:
             post.comments_count = count_for_id[post.id]
         return posts
-
 
     def with_tag_stats(self):
         return self.prefetch_related(
@@ -104,7 +100,6 @@ class Post(models.Model):
         verbose_name='Теги')
     objects = PostQuerySet.as_manager()
 
-
     def __str__(self):
         return self.title
 
@@ -121,7 +116,7 @@ class Comment(models.Model):
     post = models.ForeignKey(
         'Post',
         on_delete=models.CASCADE,
-        related_name='comments',    
+        related_name='comments',
         verbose_name='Пост, к которому написан')
     author = models.ForeignKey(
         User,
@@ -138,4 +133,3 @@ class Comment(models.Model):
         ordering = ['published_at']
         verbose_name = 'комментарий'
         verbose_name_plural = 'комментарии'
-
