@@ -37,9 +37,9 @@ class PostQuerySet(models.QuerySet):
 
 
     def popular_with_details(self, limit=5):
-        popular_posts = self.popular().select_related('author')[:limit]
+        popular_posts = self.popular()[:limit]
         post_ids = [post.id for post in popular_posts]
-        return self.model.objects.filter(
+        return self.model.objects.select_related('author').filter(
             id__in=post_ids
         ).with_comments_count().with_tag_stats()
 
